@@ -239,6 +239,11 @@ export function PublicProposalPage({ proposal }: { proposal: PublicProposalData 
                   </div>
                 </Reveal>
               ))}
+              {proposal.scope.length % 2 === 1 ? (
+                // Completa a última linha da grade de 2 colunas com o fundo da página,
+                // senão o fundo da grade (cor das divisórias) aparece como um bloco cinza.
+                <div className="hidden bg-[var(--bg)] sm:block" aria-hidden />
+              ) : null}
             </div>
           </Block>
         ) : null}
