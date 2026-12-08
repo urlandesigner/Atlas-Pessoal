@@ -631,6 +631,30 @@ export function duplicateProposal(proposal: ProposalEntry): ProposalEntry {
 }
 
 export function applyTemplateToForm(form: ProposalForm, template: ProposalTemplate): ProposalForm {
+  // Domínio e hospedagem são escolhas da proposta, não do template: preserva o que já estava marcado.
+  const keepDomain = hasProposalDomain(form.included)
+  const keepHosting = hasProposalHosting(form.included)
+  const addonPattern = /(domínio|dominio|hospedagem)/i
+  const included = [
+    ...template.included.filter((item) => !addonPattern.test(item)),
+    ...(keepDomain ? [buildDomainIncludedLabel(form.domainFirstYearFree)] : []),
+    ...(keepHosting ? [buildHostingIncludedLabel(form.hostingFirstYearFree)] : []),
+  ]
+  const notIncluded = template.notIncluded.filter((item) => {
+    if (keepDomain && /(domínio|dominio)/i.test(item)) return false
+    if (keepHosting && /hospedagem/i.test(item)) return false
+    return true
+  })
+  const addonTotal = getProposalAddonTotal(included, getProposalAddonOptions({ ...form, included }))
+  const development = normalizeNumber(template.totalValue)
+  const totalValue = form.isPartnership
+    ? String(addonTotal)
+    : development > 0
+      ? String(development + addonTotal)
+      : addonTotal > 0
+        ? ""
+        : template.totalValue
+
   return {
     ...form,
     title: template.name,
@@ -641,12 +665,33 @@ export function applyTemplateToForm(form: ProposalForm, template: ProposalTempla
       items: [...category.items],
     })),
     estimatedDeadline: template.estimatedDeadline,
-    totalValue: template.totalValue,
-    entryMode: template.entryMode,
-    entryValue: template.entryValue,
-    paymentMethod: template.paymentMethod,
-    included: [...template.included],
-    notIncluded: [...template.notIncluded],
+    totalValue,
+    entryMode: form.isPartnership ? form.entryMode : template.entryMode,
+    entryValue: form.isPartnership ? form.entryValue : template.entryValue,
+    paymentMethod: form.isPartnership ? form.paymentMethod : template.paymentMethod,
+    included,
+    notIncluded,
     notes: template.notes,
   }
+}
+
+/** Template cujo nome corresponde ao plano da proposta (para destacar o selecionado). */
+export function getActiveProposalTemplateId(form: Pick<ProposalForm, "title">) {
+  const title = form.title.trim().toLowerCase()
+  return PROPOSAL_TEMPLATES.find((template) => template.name.toLowerCase() === title)?.id ?? null
+}
+
+/** Pendências que deixam a proposta incompleta para o cliente (não bloqueiam o salvamento). */
+export function getProposalFormIssues(form: ProposalForm) {
+  const issues: string[] = []
+  const total = normalizeNumber(form.totalValue)
+  const options = getProposalAddonOptions(form)
+  const partnership = resolveProposalPartnership(form.isPartnership, total, form.included, options)
+  if (!form.objective.trim()) issues.push("Objetivo do projeto")
+  if (!form.scope.some((category) => category.items.length > 0)) issues.push("Escopo")
+  if (!form.estimatedDeadline.trim()) issues.push("Prazo")
+  if (!partnership && getProposalDevelopmentTotal(false, total, form.included, options) <= 0) {
+    issues.push("Valor do desenvolvimento")
+  }
+  return issues
 }
