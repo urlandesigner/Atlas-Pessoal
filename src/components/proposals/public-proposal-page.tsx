@@ -14,7 +14,12 @@ import {
   HOSTING_ADDON_PRICE,
   resolveProposalPartnership,
 } from "@/lib/proposals/store"
-import { getProposalOfferDiscountAmount, getProposalListDevelopmentTotal, getProposalOfferPricing } from "@/lib/proposals/offers"
+import {
+  getProposalListPriceDiscount,
+  getProposalOfferDiscountAmount,
+  getProposalListDevelopmentTotal,
+  getProposalOfferPricing,
+} from "@/lib/proposals/offers"
 import { type PublicProposalData } from "@/lib/proposals/public"
 import { ProposalOfferBanner } from "@/components/proposals/offer-pricing"
 
@@ -138,6 +143,7 @@ export function PublicProposalPage({ proposal }: { proposal: PublicProposalData 
   )
   const baseTotal = getProposalListDevelopmentTotal(proposal)
   const discountAmount = getProposalOfferDiscountAmount(proposal)
+  const listDiscount = getProposalListPriceDiscount(proposal)
   const paymentLabel = getProposalPaymentMethod(
     proposal.isPartnership,
     proposal.paymentMethod,
@@ -323,7 +329,11 @@ export function PublicProposalPage({ proposal }: { proposal: PublicProposalData 
                   <>
                     {includeDomain || includeHosting ? (
                       <div className="mb-8 flex flex-col gap-3 border-b border-[var(--line)] pb-8 text-[var(--soft)]">
-                        <Line label="Desenvolvimento" value={money(baseTotal)} />
+                        <Line
+                          label="Desenvolvimento"
+                          value={money(baseTotal)}
+                          strike={listDiscount ? money(listDiscount.listPrice) : undefined}
+                        />
                         {includeDomain ? (
                           <Line
                             label="Domínio (anual)"
@@ -349,13 +359,26 @@ export function PublicProposalPage({ proposal }: { proposal: PublicProposalData 
                     <p className="font-mono text-xs uppercase tracking-[0.32em] text-[var(--muted)]">
                       Investimento total
                     </p>
-                    {hasOffer ? (
+                    {listDiscount ? (
+                      <div className="mt-3 flex flex-wrap items-center gap-3">
+                        <p className="text-2xl text-[var(--muted)] line-through decoration-[var(--muted)] tabular-nums">
+                          {money(listDiscount.fullTotal)}
+                        </p>
+                        <span className="rounded-full border border-[var(--accent-2)]/40 bg-[var(--accent)]/15 px-3 py-1 font-mono text-xs uppercase tracking-[0.2em] text-[var(--accent-2)]">
+                          -{listDiscount.savingsPercent}%
+                        </span>
+                      </div>
+                    ) : hasOffer ? (
                       <p className="mt-3 text-2xl text-[var(--muted)] line-through tabular-nums">{money(baseline)}</p>
                     ) : null}
                     <p className="invest-total mt-3 text-[clamp(3rem,9vw,6rem)] font-medium leading-none tracking-[-0.04em] tabular-nums">
                       {money(displayTotal)}
                     </p>
-                    {hasOffer ? (
+                    {listDiscount ? (
+                      <p className="mt-4 font-mono text-xs uppercase tracking-[0.24em] text-[var(--accent-2)]">
+                        Você economiza {money(listDiscount.savings)}
+                      </p>
+                    ) : hasOffer ? (
                       <p className="mt-3 font-mono text-xs uppercase tracking-[0.24em] text-[var(--accent-2)]">
                         {discountPercent}% de desconto aplicado
                       </p>
@@ -514,16 +537,22 @@ function Meta({ label, value }: { label: string; value: string }) {
 function Line({
   label,
   value,
+  strike,
   valueClassName = "",
 }: {
   label: string
   value: string
+  /** Valor anterior, exibido riscado antes do valor atual. */
+  strike?: string
   valueClassName?: string
 }) {
   return (
-    <div className="flex items-center justify-between">
+    <div className="flex items-center justify-between gap-4">
       <span>{label}</span>
-      <span className={`tabular-nums ${valueClassName}`.trim()}>{value}</span>
+      <span className={`flex items-baseline gap-3 tabular-nums ${valueClassName}`.trim()}>
+        {strike ? <s className="text-[var(--muted)] decoration-[var(--muted)]">{strike}</s> : null}
+        {value}
+      </span>
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import type { ProposalEntry, ProposalForm } from "@/lib/proposals/store"
 import {
   getProposalAddonOptions,
+  getProposalAddonTotal,
   getProposalDevelopmentTotal,
   getProposalDisplayTotal,
   normalizeProposalEntry,
@@ -141,4 +142,33 @@ export function applyNewOfferToProposal(proposal: ProposalEntry, discountPercent
     domainFirstYearFree: addonOptions.domainFirstYearFree,
     hostingFirstYearFree: addonOptions.hostingFirstYearFree,
   })
+}
+
+/**
+ * Desconto sobre o valor cheio do plano: o desenvolvimento saiu mais barato que o preço do plano.
+ * Retorna null quando não há o que riscar (sem valor cheio, parceria ou desenvolvimento ≥ valor cheio).
+ * O total riscado soma domínio/hospedagem cobrados; a economia inclui também uma "Nova oferta" ativa.
+ */
+export function getProposalListPriceDiscount(
+  source: ProposalOfferInput & { listPrice?: number | string }
+) {
+  const normalized = coerceOfferSource(source)
+  const listPrice = asOfferNumber(source.listPrice)
+  if (normalized.isPartnership || listPrice <= 0) return null
+
+  const development = getProposalListDevelopmentTotal(source)
+  if (listPrice <= development + 0.009) return null
+
+  const pricing = getProposalOfferPricing(source)
+  const addonTotal = getProposalAddonTotal(normalized.included, pricing.addonOptions)
+  const fullTotal = listPrice + addonTotal
+  const savings = Math.max(fullTotal - pricing.displayTotal, 0)
+
+  return {
+    listPrice,
+    development,
+    fullTotal,
+    savings,
+    savingsPercent: fullTotal > 0 ? Math.round((savings / fullTotal) * 100) : 0,
+  }
 }

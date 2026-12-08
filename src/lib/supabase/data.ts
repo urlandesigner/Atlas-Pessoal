@@ -248,9 +248,16 @@ export async function syncLeadsToSupabase(data: LeadEntry[]) {
 
 export async function syncProposalsToSupabase(data: ProposalEntry[]) {
   const ids = data.map((p) => p.id)
-  const fullRows = data.map(proposalToRow)
+  let fullRows = data.map(proposalToRow)
 
-  const upsertError = await syncTable("proposals", ids, fullRows, { quiet: true })
+  let upsertError = await syncTable("proposals", ids, fullRows, { quiet: true })
+
+  // Coluna list_price (migração 008) ainda não aplicada: salva o resto normalmente.
+  if (upsertError && /list_price/i.test(upsertError)) {
+    console.warn("[supabase] proposals.list_price ausente — rode supabase/migrations/008_proposal_list_price.sql")
+    fullRows = stripRowColumns(fullRows, ["list_price"])
+    upsertError = await syncTable("proposals", ids, fullRows, { quiet: true })
+  }
 
   if (!upsertError) {
     proposalAddonColumnsSupported = true

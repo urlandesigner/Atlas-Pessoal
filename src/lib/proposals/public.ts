@@ -28,6 +28,7 @@ export type PublicProposalData = {
   notes: string | null
   status: ProposalStatus
   baselineTotalValue: number
+  listPrice: number
   discountPercent: number
   offerRevision: number
   offerUpdatedAt: string | null
@@ -108,6 +109,7 @@ export function toPublicProposalData(proposal: Partial<ProposalEntry>): PublicPr
     notes: proposal.notes?.trim() || null,
     status: proposal.status ?? "draft",
     baselineTotalValue: typeof proposal.baselineTotalValue === "number" ? proposal.baselineTotalValue : 0,
+    listPrice: typeof proposal.listPrice === "number" ? proposal.listPrice : 0,
     discountPercent: typeof proposal.discountPercent === "number" ? proposal.discountPercent : 0,
     offerRevision: typeof proposal.offerRevision === "number" ? proposal.offerRevision : 0,
     offerUpdatedAt: proposal.offerUpdatedAt ?? null,
@@ -145,6 +147,7 @@ export function toPublicProposalPreviewForm(proposal: PublicProposalData): Propo
     notes: proposal.notes ?? "",
     status: proposal.status,
     baselineTotalValue: String(proposal.baselineTotalValue || ""),
+    listPrice: proposal.listPrice ? String(proposal.listPrice) : "",
     discountPercent: String(proposal.discountPercent || ""),
     offerRevision: String(proposal.offerRevision || ""),
   }

@@ -101,6 +101,7 @@ export function ProposalEditor({
   const addonTotal = getProposalAddonTotal(form.included, addonOptions)
   const developmentTotal = getDevelopment(form)
   const activeTemplateId = getActiveProposalTemplateId(form)
+  const listPriceNumber = parseNumber(form.listPrice)
   const issues = getProposalFormIssues(form)
   const linkedClient = form.clientId ? clients.find((client) => client.id === form.clientId) : null
   const editableIncluded = form.included.filter((item) => !isAddonLabel(item))
@@ -360,6 +361,22 @@ export function ProposalEditor({
                           Valor total com domínio/hospedagem: <strong className="text-foreground">{money(developmentTotal + addonTotal)}</strong>
                         </span>
                       ) : null}
+                    </Field>
+                    <Field label="Valor cheio (aparece riscado)">
+                      <Input
+                        type="number"
+                        min={0}
+                        value={form.listPrice}
+                        onChange={(event) => set("listPrice", event.target.value)}
+                        placeholder="Preço do plano"
+                      />
+                      <span className="text-xs text-muted-foreground">
+                        {listPriceNumber > 0 && listPriceNumber > developmentTotal && developmentTotal > 0
+                          ? `Cliente verá ${money(listPriceNumber)} riscado · desconto de ${Math.round(((listPriceNumber - developmentTotal) / listPriceNumber) * 100)}% no desenvolvimento`
+                          : listPriceNumber > 0
+                            ? "Só aparece riscado quando o desenvolvimento for menor que este valor"
+                            : "Opcional. O template preenche com o preço do plano"}
+                      </span>
                     </Field>
                     <Field label="Entrada">
                       <div className="grid grid-cols-[1fr_8rem] gap-2">
