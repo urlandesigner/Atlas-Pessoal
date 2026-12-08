@@ -7,6 +7,8 @@ import {
   getProposalPaymentMethod,
   HOSTING_ADDON_PRICE,
   PARTNERSHIP_PAYMENT_METHOD,
+  hasProposalDomain,
+  hasProposalHosting,
   resolveProposalPartnership,
   type ProposalEntry,
   type ProposalForm,
@@ -22,8 +24,8 @@ function addonPrintCell(price: number, firstYearFree: boolean, withPlus = false)
 export function createPrintHtml(form: ProposalForm | ProposalEntry) {
   const rawTotal = typeof form.totalValue === "number" ? form.totalValue : parseNumber(form.totalValue)
   const addonOptions = getProposalAddonOptions(form)
-  const printIncludeDomain = form.included.some((i) => /(domínio|dominio)/i.test(i))
-  const printIncludeHosting = form.included.some((i) => /hospedagem/i.test(i))
+  const printIncludeDomain = hasProposalDomain(form.included)
+  const printIncludeHosting = hasProposalHosting(form.included)
   const printAddonTotal = getProposalAddonTotal(form.included, addonOptions)
   const isPartnership = resolveProposalPartnership(form.isPartnership, rawTotal, form.included, addonOptions)
   const total = getProposalDisplayTotal(form.isPartnership, rawTotal, form.included, addonOptions)
