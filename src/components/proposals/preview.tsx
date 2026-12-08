@@ -10,7 +10,12 @@ import {
   resolveProposalPartnership,
   type ProposalForm,
 } from "@/lib/proposals/store"
-import { getProposalOfferDiscountAmount, getProposalListDevelopmentTotal, getProposalOfferPricing } from "@/lib/proposals/offers"
+import {
+  getProposalListPriceDiscount,
+  getProposalOfferDiscountAmount,
+  getProposalListDevelopmentTotal,
+  getProposalOfferPricing,
+} from "@/lib/proposals/offers"
 import { cn } from "@/lib/utils"
 
 import { STATUS_CLASS } from "./constants"
@@ -59,6 +64,7 @@ export function ProposalPreview({ form }: { form: ProposalForm }) {
   const includeHosting = hasProposalHosting(form.included)
   const baseTotal = getProposalListDevelopmentTotal(form)
   const discountAmount = getProposalOfferDiscountAmount(form)
+  const listDiscount = getProposalListPriceDiscount(form)
 
   return (
     <div className="rounded-xl border bg-background p-5 shadow-sm">
@@ -175,7 +181,10 @@ export function ProposalPreview({ form }: { form: ProposalForm }) {
             <div className="mb-4 space-y-2 border-b border-background/15 pb-4 text-sm">
               <div className="flex justify-between opacity-70">
                 <span>Desenvolvimento</span>
-                <span>{money(baseTotal)}</span>
+                <span className="flex items-baseline gap-2">
+                  {listDiscount ? <s className="opacity-60">{money(listDiscount.listPrice)}</s> : null}
+                  {money(baseTotal)}
+                </span>
               </div>
               {includeDomain && (
                 <div className="flex justify-between opacity-70">
@@ -198,11 +207,24 @@ export function ProposalPreview({ form }: { form: ProposalForm }) {
             </div>
           ) : null}
           <p className="text-sm opacity-70">Valor total</p>
-          <ProposalOfferTotal
-            source={form}
-            totalClassName="mt-1 text-3xl font-semibold tracking-tight"
-            baselineClassName="text-base text-background/50 line-through"
-          />
+          {listDiscount ? (
+            <div>
+              <div className="mt-1 flex items-center gap-2">
+                <s className="text-base text-background/50">{money(listDiscount.fullTotal)}</s>
+                <span className="rounded-full bg-background/15 px-2 py-0.5 text-xs font-medium">
+                  -{listDiscount.savingsPercent}%
+                </span>
+              </div>
+              <p className="mt-1 text-3xl font-semibold tracking-tight">{money(total)}</p>
+              <p className="mt-2 text-sm opacity-70">Você economiza {money(listDiscount.savings)}</p>
+            </div>
+          ) : (
+            <ProposalOfferTotal
+              source={form}
+              totalClassName="mt-1 text-3xl font-semibold tracking-tight"
+              baselineClassName="text-base text-background/50 line-through"
+            />
+          )}
           <div className="mt-5 rounded-lg border border-background/15 bg-background/5 p-4">
             <p className="text-sm font-medium opacity-70">Pagamento</p>
             <p className="mt-1 text-lg font-medium leading-7">{paymentLabel}</p>

@@ -131,6 +131,8 @@ export interface ProposalEntry {
   notes: string | null
   status: ProposalStatus
   baselineTotalValue: number
+  /** Valor cheio do desenvolvimento (preço do plano). Aparece riscado quando o desenvolvimento sai mais barato. */
+  listPrice: number
   discountPercent: number
   offerRevision: number
   offerUpdatedAt: string | null
@@ -161,6 +163,7 @@ export interface ProposalForm {
   notes: string
   status: ProposalStatus
   baselineTotalValue: string
+  listPrice: string
   discountPercent: string
   offerRevision: string
 }
@@ -260,6 +263,7 @@ export const EMPTY_PROPOSAL_FORM: ProposalForm = {
   notes: "",
   status: "draft",
   baselineTotalValue: "0",
+  listPrice: "",
   discountPercent: "0",
   offerRevision: "0",
 }
@@ -470,6 +474,7 @@ export function normalizeProposalEntry(entry: Partial<ProposalEntry>): ProposalE
     notes: entry.notes?.trim() || null,
     status: normalizeStatus(entry.status),
     baselineTotalValue: normalizeNumber(entry.baselineTotalValue),
+    listPrice: Math.max(normalizeNumber(entry.listPrice), 0),
     discountPercent: Math.min(Math.max(normalizeNumber(entry.discountPercent), 0), 100),
     offerRevision: Math.max(normalizeNumber(entry.offerRevision), 0),
     offerUpdatedAt: entry.offerUpdatedAt ?? null,
@@ -537,6 +542,7 @@ export function createProposalForm(entry: ProposalEntry): ProposalForm {
     notes: normalized.notes ?? "",
     status: normalized.status,
     baselineTotalValue: String(normalized.baselineTotalValue || ""),
+    listPrice: normalized.listPrice ? String(normalized.listPrice) : "",
     discountPercent: String(normalized.discountPercent || ""),
     offerRevision: String(normalized.offerRevision || ""),
   }
@@ -568,6 +574,7 @@ export function createProposalFromForm(form: ProposalForm): ProposalEntry {
     notes: form.notes,
     status: form.status,
     baselineTotalValue: normalizeNumber(form.baselineTotalValue),
+    listPrice: normalizeNumber(form.listPrice),
     discountPercent: normalizeNumber(form.discountPercent),
     offerRevision: normalizeNumber(form.offerRevision),
     created_at: now,
@@ -606,6 +613,7 @@ export function updateProposalInCollection(
           notes: form.notes,
           status: form.status,
           baselineTotalValue: normalizeNumber(form.baselineTotalValue),
+          listPrice: normalizeNumber(form.listPrice),
           discountPercent: normalizeNumber(form.discountPercent),
           offerRevision: normalizeNumber(form.offerRevision),
           updated_at: new Date().toISOString(),
@@ -651,6 +659,7 @@ export function applyTemplateToForm(form: ProposalForm, template: ProposalTempla
   return {
     ...form,
     title: template.name,
+    listPrice: normalizeNumber(template.totalValue) > 0 ? template.totalValue : "",
     objective: template.objective,
     scope: template.scope.map((category) => ({
       id: createId("scope"),

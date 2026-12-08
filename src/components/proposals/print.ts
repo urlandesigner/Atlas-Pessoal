@@ -1,3 +1,4 @@
+import { getProposalListPriceDiscount } from "@/lib/proposals/offers"
 import {
   DOMAIN_ADDON_PRICE,
   getProposalAddonOptions,
@@ -30,6 +31,7 @@ export function createPrintHtml(form: ProposalForm | ProposalEntry) {
   const isPartnership = resolveProposalPartnership(form.isPartnership, rawTotal, form.included, addonOptions)
   const total = getProposalDisplayTotal(form.isPartnership, rawTotal, form.included, addonOptions)
   const printBaseTotal = getProposalDevelopmentTotal(form.isPartnership, rawTotal, form.included, addonOptions)
+  const listDiscount = getProposalListPriceDiscount(form)
   const logoUrl =
     typeof window !== "undefined"
       ? `${window.location.origin}/images/logo-urlandipre.svg`
@@ -91,8 +93,10 @@ ${
       : `<p class="price">Gratuito · Parceria</p>
 <p>Pagamento: <strong>${PARTNERSHIP_PAYMENT_METHOD}</strong></p>
 <p>Projeto executado em parceria, sem cobrança.</p>`
-    : `${printAddonTotal > 0 || printIncludeDomain || printIncludeHosting ? `<table style="width:100%;border-collapse:collapse;margin-bottom:8px;font-size:15px"><tr><td>Desenvolvimento</td><td style="text-align:right">${money(printBaseTotal)}</td></tr>${printIncludeDomain ? `<tr><td>Domínio (anual)</td><td style="text-align:right">${addonPrintCell(DOMAIN_ADDON_PRICE, addonOptions.domainFirstYearFree, true)}</td></tr>` : ""}${printIncludeHosting ? `<tr><td>Hospedagem (anual)</td><td style="text-align:right">${addonPrintCell(HOSTING_ADDON_PRICE, addonOptions.hostingFirstYearFree, true)}</td></tr>` : ""}</table>` : ""}
+    : `${printAddonTotal > 0 || printIncludeDomain || printIncludeHosting ? `<table style="width:100%;border-collapse:collapse;margin-bottom:8px;font-size:15px"><tr><td>Desenvolvimento</td><td style="text-align:right">${listDiscount ? `<s style="color:#999;margin-right:8px">${money(listDiscount.listPrice)}</s>` : ""}${money(printBaseTotal)}</td></tr>${printIncludeDomain ? `<tr><td>Domínio (anual)</td><td style="text-align:right">${addonPrintCell(DOMAIN_ADDON_PRICE, addonOptions.domainFirstYearFree, true)}</td></tr>` : ""}${printIncludeHosting ? `<tr><td>Hospedagem (anual)</td><td style="text-align:right">${addonPrintCell(HOSTING_ADDON_PRICE, addonOptions.hostingFirstYearFree, true)}</td></tr>` : ""}</table>` : ""}
+${listDiscount ? `<p style="margin-bottom:0"><s style="color:#999;font-size:18px">${money(listDiscount.fullTotal)}</s> <strong>-${listDiscount.savingsPercent}%</strong></p>` : ""}
 <p class="price">${money(total)}</p>
+${listDiscount ? `<p>Você economiza <strong>${money(listDiscount.savings)}</strong></p>` : ""}
 <p>Pagamento: <strong>${getProposalPaymentMethod(form.isPartnership, form.paymentMethod, rawTotal, form.included, addonOptions)}</strong></p>`
 }</div>
 ${renderProposalAddonExplanationHtml(form.included, addonOptions)}
