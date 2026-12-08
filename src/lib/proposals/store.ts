@@ -21,12 +21,26 @@ export type ProposalAddonOptions = {
   hostingFirstYearFree?: boolean
 }
 
+// Domínio e hospedagem só contam como cobrança quando vêm do card (texto exato gerado por ele).
+// Texto digitado à mão em "Inclusos" (ex.: "Hospedagem inclusa") é só um item da lista.
+export function isDomainAddonLabel(item: string) {
+  return item === buildDomainIncludedLabel(false) || item === buildDomainIncludedLabel(true)
+}
+
+export function isHostingAddonLabel(item: string) {
+  return item === buildHostingIncludedLabel(false) || item === buildHostingIncludedLabel(true)
+}
+
+export function isAddonLabel(item: string) {
+  return isDomainAddonLabel(item) || isHostingAddonLabel(item)
+}
+
 export function hasProposalDomain(included: string[]) {
-  return included.some((item) => /(domínio|dominio)/i.test(item))
+  return included.some(isDomainAddonLabel)
 }
 
 export function hasProposalHosting(included: string[]) {
-  return included.some((item) => /hospedagem/i.test(item))
+  return included.some(isHostingAddonLabel)
 }
 
 export function getProposalAddonOptions(
@@ -54,17 +68,10 @@ export function getProposalAddonTotal(included: string[], options: ProposalAddon
   )
 }
 
-/** Parceria explícita ou investimento só com extras (desenvolvimento zerado). */
-export function resolveProposalPartnership(
-  isPartnership: boolean,
-  totalValue: number,
-  included: string[],
-  options: ProposalAddonOptions = {}
-) {
-  if (isPartnership) return true
-  const addonTotal = getProposalAddonTotal(included, options)
-  if (addonTotal === 0) return false
-  return Math.max(totalValue, addonTotal) - addonTotal === 0
+/** Parceria só quando marcada explicitamente. Assinatura mantida para os chamadores existentes. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export function resolveProposalPartnership(isPartnership: boolean, ..._legacyArgs: unknown[]) {
+  return Boolean(isPartnership)
 }
 
 export function getProposalDisplayTotal(
@@ -78,9 +85,9 @@ export function getProposalDisplayTotal(
     return totalValue
   }
 
-  const addonTotal = getProposalAddonTotal(included, options)
-  if (resolveProposalPartnership(isPartnership, totalValue, included, options)) return addonTotal
-  return Math.max(totalValue, addonTotal)
+  // totalValue já é desenvolvimento + domínio + hospedagem.
+  if (isPartnership) return getProposalAddonTotal(included, options)
+  return Math.max(totalValue, 0)
 }
 
 export function getProposalDevelopmentTotal(
@@ -89,11 +96,8 @@ export function getProposalDevelopmentTotal(
   included: string[],
   options: ProposalAddonOptions = {}
 ) {
-  if (resolveProposalPartnership(isPartnership, totalValue, included, options)) return 0
-  return Math.max(
-    getProposalDisplayTotal(false, totalValue, included, options) - getProposalAddonTotal(included, options),
-    0
-  )
+  if (isPartnership) return 0
+  return Math.max(totalValue - getProposalAddonTotal(included, options), 0)
 }
 
 export interface ProposalScopeCategory {
@@ -437,13 +441,9 @@ export function normalizeProposalEntry(entry: Partial<ProposalEntry>): ProposalE
   const addonOptions = getProposalAddonOptions(entry)
   const addonTotal = getProposalAddonTotal(included, addonOptions)
   const rawTotal = normalizeNumber(entry.totalValue)
-  const isPartnership = resolveProposalPartnership(Boolean(entry.isPartnership), rawTotal, included, addonOptions)
+  const isPartnership = Boolean(entry.isPartnership)
   const hasOffer = (entry.discountPercent ?? 0) > 0 && (entry.offerRevision ?? 0) > 0
-  const totalValue = isPartnership
-    ? hasOffer
-      ? rawTotal
-      : addonTotal
-    : Math.max(rawTotal, addonTotal)
+  const totalValue = isPartnership && !hasOffer ? addonTotal : Math.max(rawTotal, 0)
 
   return {
     id: entry.id ?? createId("proposal"),
@@ -634,26 +634,19 @@ export function applyTemplateToForm(form: ProposalForm, template: ProposalTempla
   // Domínio e hospedagem são escolhas da proposta, não do template: preserva o que já estava marcado.
   const keepDomain = hasProposalDomain(form.included)
   const keepHosting = hasProposalHosting(form.included)
-  const addonPattern = /(domínio|dominio|hospedagem)/i
   const included = [
-    ...template.included.filter((item) => !addonPattern.test(item)),
+    ...template.included.filter((item) => !isAddonLabel(item)),
     ...(keepDomain ? [buildDomainIncludedLabel(form.domainFirstYearFree)] : []),
     ...(keepHosting ? [buildHostingIncludedLabel(form.hostingFirstYearFree)] : []),
   ]
   const notIncluded = template.notIncluded.filter((item) => {
-    if (keepDomain && /(domínio|dominio)/i.test(item)) return false
-    if (keepHosting && /hospedagem/i.test(item)) return false
+    if (keepDomain && /^(domínio|dominio)$/i.test(item.trim())) return false
+    if (keepHosting && /^hospedagem$/i.test(item.trim())) return false
     return true
   })
   const addonTotal = getProposalAddonTotal(included, getProposalAddonOptions({ ...form, included }))
-  const development = normalizeNumber(template.totalValue)
-  const totalValue = form.isPartnership
-    ? String(addonTotal)
-    : development > 0
-      ? String(development + addonTotal)
-      : addonTotal > 0
-        ? ""
-        : template.totalValue
+  const development = form.isPartnership ? 0 : normalizeNumber(template.totalValue)
+  const totalValue = development + addonTotal > 0 ? String(development + addonTotal) : ""
 
   return {
     ...form,
@@ -686,7 +679,7 @@ export function getProposalFormIssues(form: ProposalForm) {
   const issues: string[] = []
   const total = normalizeNumber(form.totalValue)
   const options = getProposalAddonOptions(form)
-  const partnership = resolveProposalPartnership(form.isPartnership, total, form.included, options)
+  const partnership = form.isPartnership
   if (!form.objective.trim()) issues.push("Objetivo do projeto")
   if (!form.scope.some((category) => category.items.length > 0)) issues.push("Escopo")
   if (!form.estimatedDeadline.trim()) issues.push("Prazo")

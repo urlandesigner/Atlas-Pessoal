@@ -25,16 +25,17 @@ import {
   getProposalFormIssues,
   getProposalAddonOptions,
   getProposalAddonTotal,
-  getProposalDevelopmentTotal,
   getProposalValidUntil,
   hasProposalDomain,
   hasProposalHosting,
+  isAddonLabel,
+  isDomainAddonLabel,
+  isHostingAddonLabel,
   HOSTING_ADDON_PRICE,
   PARTNERSHIP_PAYMENT_METHOD,
   PROPOSAL_STATUS_LABEL,
   PROPOSAL_STATUS_OPTIONS,
   PROPOSAL_TEMPLATES,
-  resolveProposalPartnership,
   type EntryMode,
   type ProposalForm,
   type ProposalStatus,
@@ -46,6 +47,12 @@ import { printProposal } from "./print"
 import { ProposalPreview } from "./preview"
 import { getRemainingValue, money, parseNumber } from "./utils"
 import { cn } from "@/lib/utils"
+
+function getDevelopment(form: ProposalForm) {
+  if (form.isPartnership) return 0
+  const addons = getProposalAddonTotal(form.included, getProposalAddonOptions(form))
+  return Math.max(parseNumber(form.totalValue) - addons, 0)
+}
 
 function withFreshDates(form: ProposalForm, mode: "create" | "edit"): ProposalForm {
   // EMPTY_PROPOSAL_FORM é calculado no carregamento do módulo; numa aba aberta há dias a data ficaria velha.
@@ -71,6 +78,9 @@ export function ProposalEditor({
 }) {
   const [form, setForm] = useState<ProposalForm>(() => withFreshDates(initialForm, mode))
   const baselineRef = useRef<string>(JSON.stringify(form))
+  const developmentBeforePartnershipRef = useRef(0)
+  // Texto cru do campo enquanto se digita (ex.: "1500,"), para não reformatar a cada tecla.
+  const [developmentDraft, setDevelopmentDraft] = useState<string | null>(null)
 
   // Reinicia o rascunho só quando o editor abre. O pai recria initialForm a cada render,
   // então depender dele apagaria o que está sendo digitado a cada atualização da lista.
@@ -79,6 +89,7 @@ export function ProposalEditor({
     const fresh = withFreshDates(initialForm, mode)
     baselineRef.current = JSON.stringify(fresh)
     // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDevelopmentDraft(null)
     setForm(fresh)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
@@ -86,118 +97,69 @@ export function ProposalEditor({
   const includeDomain = hasProposalDomain(form.included)
   const includeHosting = hasProposalHosting(form.included)
   const addonOptions = getProposalAddonOptions(form)
-  const partnership = resolveProposalPartnership(
-    form.isPartnership,
-    parseNumber(form.totalValue),
-    form.included,
-    addonOptions
-  )
+  const partnership = form.isPartnership
   const addonTotal = getProposalAddonTotal(form.included, addonOptions)
-  const developmentTotal = getProposalDevelopmentTotal(false, parseNumber(form.totalValue), form.included, addonOptions)
+  const developmentTotal = getDevelopment(form)
   const activeTemplateId = getActiveProposalTemplateId(form)
   const issues = getProposalFormIssues(form)
   const linkedClient = form.clientId ? clients.find((client) => client.id === form.clientId) : null
+  const editableIncluded = form.included.filter((item) => !isAddonLabel(item))
 
   function set<K extends keyof ProposalForm>(field: K, value: ProposalForm[K]) {
     setForm((prev) => ({ ...prev, [field]: value }))
   }
 
-  function syncInvestmentTotal(prev: ProposalForm, included: string[]): string {
-    const options = getProposalAddonOptions({ ...prev, included })
-    const addonTotal = getProposalAddonTotal(included, options)
-    if (prev.isPartnership) return String(addonTotal)
-    const development = getProposalDevelopmentTotal(false, parseNumber(prev.totalValue), prev.included, options)
-    return String(development + addonTotal)
+  /** Total = desenvolvimento + domínio + hospedagem cobrados. Sempre soma, nunca desconta do site. */
+  function withDevelopment(next: ProposalForm, development: number): ProposalForm {
+    const addons = getProposalAddonTotal(next.included, getProposalAddonOptions(next))
+    const total = (next.isPartnership ? 0 : development) + addons
+    return { ...next, totalValue: total > 0 ? String(total) : "" }
   }
 
   function togglePartnership(checked: boolean) {
+    setDevelopmentDraft(null)
+    if (checked) developmentBeforePartnershipRef.current = getDevelopment(form)
     setForm((prev) => {
-      const addonTotal = getProposalAddonTotal(prev.included, getProposalAddonOptions(prev))
+      const development = prev.isPartnership ? developmentBeforePartnershipRef.current : getDevelopment(prev)
       if (!checked) {
-        return {
-          ...prev,
-          isPartnership: false,
-          totalValue: syncInvestmentTotal({ ...prev, isPartnership: false }, prev.included),
-          paymentMethod:
-            prev.paymentMethod === PARTNERSHIP_PAYMENT_METHOD
-              ? EMPTY_PROPOSAL_FORM.paymentMethod
-              : prev.paymentMethod || EMPTY_PROPOSAL_FORM.paymentMethod,
-        }
+        return withDevelopment(
+          {
+            ...prev,
+            isPartnership: false,
+            paymentMethod:
+              prev.paymentMethod === PARTNERSHIP_PAYMENT_METHOD
+                ? EMPTY_PROPOSAL_FORM.paymentMethod
+                : prev.paymentMethod || EMPTY_PROPOSAL_FORM.paymentMethod,
+          },
+          development
+        )
       }
-      return {
-        ...prev,
-        isPartnership: true,
-        totalValue: String(addonTotal),
-        entryValue: addonTotal > 0 ? prev.entryValue : "0",
-        paymentMethod: PARTNERSHIP_PAYMENT_METHOD,
-      }
+      const next = { ...prev, isPartnership: true, paymentMethod: PARTNERSHIP_PAYMENT_METHOD }
+      const addons = getProposalAddonTotal(next.included, getProposalAddonOptions(next))
+      return withDevelopment({ ...next, entryValue: addons > 0 ? prev.entryValue : "0" }, 0)
     })
   }
 
-  function toggleDomain(checked: boolean) {
+  function setAddon(kind: "domain" | "hosting", enabled: boolean, firstYearFree: boolean) {
     setForm((prev) => {
-      const domainFirstYearFree = checked ? prev.domainFirstYearFree : false
-      const included = checked
-        ? [...prev.included.filter((i) => !/(domínio|dominio)/i.test(i)), buildDomainIncludedLabel(domainFirstYearFree)]
-        : prev.included.filter((i) => !/(domínio|dominio)/i.test(i))
-      const next = {
+      const development = getDevelopment(prev)
+      const isKind = kind === "domain" ? isDomainAddonLabel : isHostingAddonLabel
+      const label = kind === "domain" ? buildDomainIncludedLabel(firstYearFree) : buildHostingIncludedLabel(firstYearFree)
+      const included = enabled ? [...prev.included.filter((item) => !isKind(item)), label] : prev.included.filter((item) => !isKind(item))
+      const next: ProposalForm = {
         ...prev,
-        domainFirstYearFree,
         included,
-        notIncluded: checked
-          ? prev.notIncluded.filter((i) => !/(domínio|dominio)/i.test(i))
-          : [...prev.notIncluded.filter((i) => !/(domínio|dominio)/i.test(i)), "Domínio"],
+        ...(kind === "domain"
+          ? { domainFirstYearFree: enabled && firstYearFree }
+          : { hostingFirstYearFree: enabled && firstYearFree }),
       }
-      return { ...next, totalValue: syncInvestmentTotal(next, included) }
-    })
-  }
-
-  function toggleHosting(checked: boolean) {
-    setForm((prev) => {
-      const hostingFirstYearFree = checked ? prev.hostingFirstYearFree : false
-      const included = checked
-        ? [...prev.included.filter((i) => !/hospedagem/i.test(i)), buildHostingIncludedLabel(hostingFirstYearFree)]
-        : prev.included.filter((i) => !/hospedagem/i.test(i))
-      const next = {
-        ...prev,
-        hostingFirstYearFree,
-        included,
-        notIncluded: checked
-          ? prev.notIncluded.filter((i) => !/hospedagem/i.test(i))
-          : [...prev.notIncluded.filter((i) => !/hospedagem/i.test(i)), "Hospedagem"],
-      }
-      return { ...next, totalValue: syncInvestmentTotal(next, included) }
-    })
-  }
-
-  function toggleDomainFirstYearFree(checked: boolean) {
-    setForm((prev) => {
-      if (!hasProposalDomain(prev.included)) return prev
-      const included = prev.included.map((item) =>
-        /(domínio|dominio)/i.test(item) ? buildDomainIncludedLabel(checked) : item
-      )
-      const next = { ...prev, domainFirstYearFree: checked, included }
-      return { ...next, totalValue: syncInvestmentTotal(next, included) }
-    })
-  }
-
-  function toggleHostingFirstYearFree(checked: boolean) {
-    setForm((prev) => {
-      if (!hasProposalHosting(prev.included)) return prev
-      const included = prev.included.map((item) =>
-        /hospedagem/i.test(item) ? buildHostingIncludedLabel(checked) : item
-      )
-      const next = { ...prev, hostingFirstYearFree: checked, included }
-      return { ...next, totalValue: syncInvestmentTotal(next, included) }
+      return withDevelopment(next, development)
     })
   }
 
   function handleIncludedChange(items: string[]) {
-    setForm((prev) => ({
-      ...prev,
-      included: items,
-      totalValue: syncInvestmentTotal(prev, items),
-    }))
+    // A lista editável não mostra os itens de domínio/hospedagem do card; eles são preservados aqui.
+    setForm((prev) => ({ ...prev, included: [...items, ...prev.included.filter(isAddonLabel)] }))
   }
 
   function handleClientNameChange(clientName: string) {
@@ -207,12 +169,8 @@ export function ProposalEditor({
   }
 
   function handleDevelopmentChange(value: string) {
-    setForm((prev) => {
-      const options = getProposalAddonOptions(prev)
-      const addons = getProposalAddonTotal(prev.included, options)
-      if (value.trim() === "") return { ...prev, totalValue: addons > 0 ? String(addons) : "" }
-      return { ...prev, totalValue: String(Math.max(parseNumber(value), 0) + addons) }
-    })
+    setDevelopmentDraft(value)
+    setForm((prev) => withDevelopment(prev, Math.max(parseNumber(value), 0)))
   }
 
   function handleApplyTemplate(templateId: string) {
@@ -225,6 +183,7 @@ export function ProposalEditor({
       )
       if (!ok) return
     }
+    setDevelopmentDraft(null)
     setForm((prev) => applyTemplateToForm(prev, template))
   }
 
@@ -392,13 +351,13 @@ export function ProposalEditor({
                       <Input
                         type="number"
                         min={0}
-                        value={developmentTotal > 0 ? String(developmentTotal) : ""}
+                        value={developmentDraft ?? (developmentTotal > 0 ? String(developmentTotal) : "")}
                         onChange={(event) => handleDevelopmentChange(event.target.value)}
                         placeholder="4500"
                       />
                       {addonTotal > 0 ? (
                         <span className="text-xs text-muted-foreground">
-                          Total com domínio/hospedagem: <strong className="text-foreground">{money(developmentTotal + addonTotal)}</strong>
+                          Valor total com domínio/hospedagem: <strong className="text-foreground">{money(developmentTotal + addonTotal)}</strong>
                         </span>
                       ) : null}
                     </Field>
@@ -438,12 +397,12 @@ export function ProposalEditor({
                     price={DOMAIN_ADDON_PRICE}
                     firstYearFree={form.domainFirstYearFree}
                     checked={includeDomain}
-                    onToggle={toggleDomain}
+                    onToggle={(checked) => setAddon("domain", checked, form.domainFirstYearFree)}
                   />
                   {includeDomain ? (
                     <FirstYearFreeOption
                       checked={form.domainFirstYearFree}
-                      onToggle={toggleDomainFirstYearFree}
+                      onToggle={(checked) => setAddon("domain", true, checked)}
                     />
                   ) : null}
                 </div>
@@ -454,12 +413,12 @@ export function ProposalEditor({
                     price={HOSTING_ADDON_PRICE}
                     firstYearFree={form.hostingFirstYearFree}
                     checked={includeHosting}
-                    onToggle={toggleHosting}
+                    onToggle={(checked) => setAddon("hosting", checked, form.hostingFirstYearFree)}
                   />
                   {includeHosting ? (
                     <FirstYearFreeOption
                       checked={form.hostingFirstYearFree}
-                      onToggle={toggleHostingFirstYearFree}
+                      onToggle={(checked) => setAddon("hosting", true, checked)}
                     />
                   ) : null}
                 </div>
@@ -468,7 +427,7 @@ export function ProposalEditor({
               <FormSection title="Inclusos">
                 <EditableList
                   label="Itens inclusos"
-                  items={form.included}
+                  items={editableIncluded}
                   onChange={handleIncludedChange}
                   placeholder="Design personalizado"
                 />

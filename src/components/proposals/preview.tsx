@@ -5,6 +5,8 @@ import {
   getProposalPaymentMethod,
   HOSTING_ADDON_PRICE,
   PROPOSAL_STATUS_LABEL,
+  hasProposalDomain,
+  hasProposalHosting,
   resolveProposalPartnership,
   type ProposalForm,
 } from "@/lib/proposals/store"
@@ -53,8 +55,8 @@ export function ProposalPreview({ form }: { form: ProposalForm }) {
     form.included,
     addonOptions
   )
-  const includeDomain = form.included.some((i) => /(domínio|dominio)/i.test(i))
-  const includeHosting = form.included.some((i) => /hospedagem/i.test(i))
+  const includeDomain = hasProposalDomain(form.included)
+  const includeHosting = hasProposalHosting(form.included)
   const baseTotal = getProposalListDevelopmentTotal(form)
   const discountAmount = getProposalOfferDiscountAmount(form)
 
