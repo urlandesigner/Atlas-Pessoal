@@ -1,7 +1,7 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { FileText, Printer } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { AlertCircle, Check, Printer } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -20,6 +20,9 @@ import {
   buildHostingIncludedLabel,
   DOMAIN_ADDON_PRICE,
   EMPTY_PROPOSAL_FORM,
+  getActiveProposalTemplateId,
+  getDefaultProposalDate,
+  getProposalFormIssues,
   getProposalAddonOptions,
   getProposalAddonTotal,
   getProposalDevelopmentTotal,
@@ -42,6 +45,14 @@ import { DOMAIN_ADDON_EXPLANATION, HOSTING_ADDON_EXPLANATION, PROPOSAL_ADDON_INT
 import { printProposal } from "./print"
 import { ProposalPreview } from "./preview"
 import { getRemainingValue, money, parseNumber } from "./utils"
+import { cn } from "@/lib/utils"
+
+function withFreshDates(form: ProposalForm, mode: "create" | "edit"): ProposalForm {
+  // EMPTY_PROPOSAL_FORM é calculado no carregamento do módulo; numa aba aberta há dias a data ficaria velha.
+  if (mode !== "create") return form
+  const proposalDate = getDefaultProposalDate()
+  return { ...form, proposalDate, validUntil: getProposalValidUntil(proposalDate) }
+}
 
 export function ProposalEditor({
   open,
@@ -58,14 +69,19 @@ export function ProposalEditor({
   onClose: () => void
   onSubmit: (form: ProposalForm) => void
 }) {
-  const [form, setForm] = useState<ProposalForm>(initialForm)
+  const [form, setForm] = useState<ProposalForm>(() => withFreshDates(initialForm, mode))
+  const baselineRef = useRef<string>(JSON.stringify(form))
 
+  // Reinicia o rascunho só quando o editor abre. O pai recria initialForm a cada render,
+  // então depender dele apagaria o que está sendo digitado a cada atualização da lista.
   useEffect(() => {
     if (!open) return
-    // Reset the draft whenever a new create/edit context opens.
+    const fresh = withFreshDates(initialForm, mode)
+    baselineRef.current = JSON.stringify(fresh)
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setForm(initialForm)
-  }, [initialForm, open])
+    setForm(fresh)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open])
 
   const includeDomain = hasProposalDomain(form.included)
   const includeHosting = hasProposalHosting(form.included)
@@ -76,6 +92,11 @@ export function ProposalEditor({
     form.included,
     addonOptions
   )
+  const addonTotal = getProposalAddonTotal(form.included, addonOptions)
+  const developmentTotal = getProposalDevelopmentTotal(false, parseNumber(form.totalValue), form.included, addonOptions)
+  const activeTemplateId = getActiveProposalTemplateId(form)
+  const issues = getProposalFormIssues(form)
+  const linkedClient = form.clientId ? clients.find((client) => client.id === form.clientId) : null
 
   function set<K extends keyof ProposalForm>(field: K, value: ProposalForm[K]) {
     setForm((prev) => ({ ...prev, [field]: value }))
@@ -179,20 +200,45 @@ export function ProposalEditor({
     }))
   }
 
-  function handleClientChange(clientId: string) {
-    const client = clients.find((item) => item.id === clientId)
-    setForm((prev) => ({ ...prev, clientId, clientName: client?.name ?? "" }))
+  function handleClientNameChange(clientName: string) {
+    const normalized = clientName.trim().toLowerCase()
+    const match = normalized ? clients.find((client) => client.name.trim().toLowerCase() === normalized) : null
+    setForm((prev) => ({ ...prev, clientName, clientId: match?.id ?? "" }))
+  }
+
+  function handleDevelopmentChange(value: string) {
+    setForm((prev) => {
+      const options = getProposalAddonOptions(prev)
+      const addons = getProposalAddonTotal(prev.included, options)
+      if (value.trim() === "") return { ...prev, totalValue: addons > 0 ? String(addons) : "" }
+      return { ...prev, totalValue: String(Math.max(parseNumber(value), 0) + addons) }
+    })
+  }
+
+  function handleApplyTemplate(templateId: string) {
+    const template = PROPOSAL_TEMPLATES.find((item) => item.id === templateId)
+    if (!template) return
+    const hasContent = Boolean(form.objective.trim() || form.scope.length || form.notes.trim())
+    if (hasContent && activeTemplateId !== template.id) {
+      const ok = window.confirm(
+        `Aplicar o template “${template.name}”? Objetivo, escopo, prazo, valor e itens inclusos serão substituídos.`
+      )
+      if (!ok) return
+    }
+    setForm((prev) => applyTemplateToForm(prev, template))
   }
 
   function handleClose() {
-    setForm(initialForm)
+    if (JSON.stringify(form) !== baselineRef.current) {
+      const ok = window.confirm("Descartar as alterações desta proposta?")
+      if (!ok) return
+    }
     onClose()
   }
 
   function handleSubmit() {
     if (!form.clientName.trim()) return
     onSubmit(form)
-    setForm(initialForm)
   }
 
   return (
@@ -211,19 +257,35 @@ export function ProposalEditor({
           <ScrollArea className="min-h-0 border-r">
             <div className="flex flex-col gap-6 p-5">
               <div className="rounded-xl border bg-muted/15 p-4">
-                <label className="text-sm font-medium text-muted-foreground">Template</label>
-                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
-                  {PROPOSAL_TEMPLATES.map((template) => (
-                    <Button
-                      key={template.id}
-                      type="button"
-                      variant="outline"
-                      className="justify-start"
-                      onClick={() => setForm((prev) => applyTemplateToForm(prev, template))}
-                    >
-                      {template.name}
-                    </Button>
-                  ))}
+                <div className="flex items-baseline justify-between gap-3">
+                  <label className="text-sm font-medium text-muted-foreground">Comece por um template</label>
+                  <span className="text-xs text-muted-foreground">Domínio e hospedagem marcados são mantidos</span>
+                </div>
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {PROPOSAL_TEMPLATES.map((template) => {
+                    const active = template.id === activeTemplateId
+                    const price = Number(template.totalValue)
+                    return (
+                      <button
+                        key={template.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => handleApplyTemplate(template.id)}
+                        className={cn(
+                          "flex flex-col items-start gap-0.5 rounded-lg border bg-background px-3 py-2.5 text-left transition-colors",
+                          active ? "border-foreground/40 ring-1 ring-foreground/20" : "hover:bg-muted/30"
+                        )}
+                      >
+                        <span className="flex w-full items-center justify-between gap-2 text-sm font-medium">
+                          {template.name}
+                          {active ? <Check className="size-3.5" /> : null}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {price > 0 ? money(price) : "Valor sob consulta"} · {template.estimatedDeadline}
+                        </span>
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
 
@@ -243,21 +305,27 @@ export function ProposalEditor({
                     </select>
                   </Field>
                   <Field label="Cliente">
-                    <select
-                      value={form.clientId}
-                      onChange={(event) => handleClientChange(event.target.value)}
-                      className="h-10 w-full rounded-md border border-input bg-transparent px-3 text-base outline-none focus:border-ring focus:ring-[3px] focus:ring-ring/50"
-                    >
-                      <option value="">Selecione um cliente</option>
+                    <Input
+                      list="proposal-editor-clients"
+                      value={form.clientName}
+                      onChange={(event) => handleClientNameChange(event.target.value)}
+                      placeholder="Nome do cliente ou empresa"
+                      aria-invalid={!form.clientName.trim() || undefined}
+                    />
+                    <datalist id="proposal-editor-clients">
                       {clients.map((client) => (
-                        <option key={client.id} value={client.id}>
-                          {client.name}
-                        </option>
+                        <option key={client.id} value={client.name} />
                       ))}
-                    </select>
-                  </Field>
-                  <Field label="Cliente manual">
-                    <Input value={form.clientName} onChange={(event) => set("clientName", event.target.value)} placeholder="Nome do cliente" />
+                    </datalist>
+                    <span className="text-xs text-muted-foreground">
+                      {linkedClient
+                        ? "Vinculada ao cliente cadastrado"
+                        : form.clientId
+                          ? "Vinculada a um cliente"
+                          : form.clientName.trim()
+                            ? "Cliente avulso — escolha da lista para vincular a um cadastro"
+                            : "Obrigatório para salvar"}
+                    </span>
                   </Field>
                   <div className="grid grid-cols-2 gap-3">
                     <Field label="Data">
@@ -320,13 +388,19 @@ export function ProposalEditor({
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <Field label="Valor total">
+                    <Field label="Valor do desenvolvimento">
                       <Input
                         type="number"
-                        value={form.totalValue}
-                        onChange={(event) => set("totalValue", event.target.value)}
+                        min={0}
+                        value={developmentTotal > 0 ? String(developmentTotal) : ""}
+                        onChange={(event) => handleDevelopmentChange(event.target.value)}
                         placeholder="4500"
                       />
+                      {addonTotal > 0 ? (
+                        <span className="text-xs text-muted-foreground">
+                          Total com domínio/hospedagem: <strong className="text-foreground">{money(developmentTotal + addonTotal)}</strong>
+                        </span>
+                      ) : null}
                     </Field>
                     <Field label="Entrada">
                       <div className="grid grid-cols-[1fr_8rem] gap-2">
@@ -430,12 +504,14 @@ export function ProposalEditor({
         <SheetFooter className="flex flex-row flex-wrap gap-2 border-t px-5 py-4">
           <Button variant="outline" onClick={() => printProposal(form)}>
             <Printer data-icon="inline-start" />
-            Imprimir
+            Imprimir / PDF
           </Button>
-          <Button variant="outline" onClick={() => printProposal(form)}>
-            <FileText data-icon="inline-start" />
-            Exportar PDF
-          </Button>
+          {issues.length > 0 ? (
+            <p className="flex items-center gap-1.5 self-center text-xs text-muted-foreground">
+              <AlertCircle className="size-3.5 shrink-0" />
+              Falta preencher: {issues.join(", ")}
+            </p>
+          ) : null}
           <Button variant="ghost" className="ml-auto" onClick={handleClose}>
             Cancelar
           </Button>
