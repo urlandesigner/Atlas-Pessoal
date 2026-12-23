@@ -252,10 +252,17 @@ export async function syncProposalsToSupabase(data: ProposalEntry[]) {
 
   let upsertError = await syncTable("proposals", ids, fullRows, { quiet: true })
 
-  // Coluna list_price (migração 008) ainda não aplicada: salva o resto normalmente.
-  if (upsertError && /list_price/i.test(upsertError)) {
-    console.warn("[supabase] proposals.list_price ausente — rode supabase/migrations/008_proposal_list_price.sql")
-    fullRows = stripRowColumns(fullRows, ["list_price"])
+  // Colunas de migrações recentes ainda não aplicadas: salva o resto normalmente.
+  const optionalColumns = [
+    { column: "list_price", pattern: /list_price/i, migration: "008_proposal_list_price.sql" },
+    { column: "custom", pattern: /'custom'|"custom"|\bcustom\b column/i, migration: "009_proposal_custom.sql" },
+  ]
+  for (let attempt = 0; attempt < optionalColumns.length && upsertError; attempt++) {
+    const error = upsertError
+    const optional = optionalColumns.find((item) => item.pattern.test(error))
+    if (!optional) break
+    console.warn(`[supabase] proposals.${optional.column} ausente — rode supabase/migrations/${optional.migration}`)
+    fullRows = stripRowColumns(fullRows, [optional.column])
     upsertError = await syncTable("proposals", ids, fullRows, { quiet: true })
   }
 

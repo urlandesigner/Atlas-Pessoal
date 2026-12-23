@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { AlertCircle, Check, Printer } from "lucide-react"
+import { AlertCircle, Check, Plus, Printer, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -15,7 +15,14 @@ import {
 } from "@/components/ui/sheet"
 import { Textarea } from "@/components/ui/textarea"
 import {
+  applyCustomTemplateToForm,
   applyTemplateToForm,
+  createPriceItem,
+  CUSTOM_PROPOSAL_TEMPLATE_ID,
+  PROPOSAL_SECTION_DEFAULT_TITLES,
+  PROPOSAL_SECTION_KEYS,
+  type ProposalCustomForm,
+  type ProposalSectionKey,
   buildDomainIncludedLabel,
   buildHostingIncludedLabel,
   DOMAIN_ADDON_PRICE,
@@ -175,17 +182,43 @@ export function ProposalEditor({
   }
 
   function handleApplyTemplate(templateId: string) {
+    const isCustom = templateId === CUSTOM_PROPOSAL_TEMPLATE_ID
     const template = PROPOSAL_TEMPLATES.find((item) => item.id === templateId)
-    if (!template) return
+    if (!isCustom && !template) return
+    if (activeTemplateId === templateId) return
     const hasContent = Boolean(form.objective.trim() || form.scope.length || form.notes.trim())
-    if (hasContent && activeTemplateId !== template.id) {
+    if (hasContent) {
       const ok = window.confirm(
-        `Aplicar o template “${template.name}”? Objetivo, escopo, prazo, valor e itens inclusos serão substituídos.`
+        isCustom
+          ? "Começar uma proposta personalizada em branco? Objetivo, escopo, prazo, valor e itens serão limpos."
+          : `Aplicar o template “${template!.name}”? Objetivo, escopo, prazo, valor e itens inclusos serão substituídos.`
       )
       if (!ok) return
     }
     setDevelopmentDraft(null)
-    setForm((prev) => applyTemplateToForm(prev, template))
+    setForm((prev) => (isCustom ? applyCustomTemplateToForm(prev) : applyTemplateToForm(prev, template!)))
+  }
+
+  function updateCustom(update: (custom: ProposalCustomForm) => ProposalCustomForm) {
+    setForm((prev) => {
+      if (!prev.custom) return prev
+      const custom = update(prev.custom)
+      const sum = custom.priceItems.reduce((total, item) => total + Math.max(parseNumber(item.value), 0), 0)
+      return withDevelopment({ ...prev, custom }, sum)
+    })
+  }
+
+  function updatePriceItem(id: string, field: "name" | "value", value: string) {
+    updateCustom((custom) => ({
+      ...custom,
+      priceItems: custom.priceItems.map((item) => (item.id === id ? { ...item, [field]: value } : item)),
+    }))
+  }
+
+  function setSectionTitle(key: ProposalSectionKey, value: string) {
+    setForm((prev) =>
+      prev.custom ? { ...prev, custom: { ...prev.custom, sectionTitles: { ...prev.custom.sectionTitles, [key]: value } } } : prev
+    )
   }
 
   function handleClose() {
@@ -221,7 +254,7 @@ export function ProposalEditor({
                   <label className="text-sm font-medium text-muted-foreground">Comece por um template</label>
                   <span className="text-xs text-muted-foreground">Domínio e hospedagem marcados são mantidos</span>
                 </div>
-                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
                   {PROPOSAL_TEMPLATES.map((template) => {
                     const active = template.id === activeTemplateId
                     const price = Number(template.totalValue)
@@ -246,10 +279,36 @@ export function ProposalEditor({
                       </button>
                     )
                   })}
+                  <button
+                    type="button"
+                    aria-pressed={activeTemplateId === CUSTOM_PROPOSAL_TEMPLATE_ID}
+                    onClick={() => handleApplyTemplate(CUSTOM_PROPOSAL_TEMPLATE_ID)}
+                    className={cn(
+                      "flex flex-col items-start gap-0.5 rounded-lg border border-dashed bg-background px-3 py-2.5 text-left transition-colors",
+                      activeTemplateId === CUSTOM_PROPOSAL_TEMPLATE_ID
+                        ? "border-solid border-foreground/40 ring-1 ring-foreground/20"
+                        : "hover:bg-muted/30"
+                    )}
+                  >
+                    <span className="flex w-full items-center justify-between gap-2 text-sm font-medium">
+                      Personalizada
+                      {activeTemplateId === CUSTOM_PROPOSAL_TEMPLATE_ID ? <Check className="size-3.5" /> : null}
+                    </span>
+                    <span className="text-xs text-muted-foreground">Nome, itens e seções do seu jeito</span>
+                  </button>
                 </div>
               </div>
 
               <FormSection title="Informações gerais">
+                {form.custom ? (
+                  <Field label="Nome da proposta">
+                    <Input
+                      value={form.title}
+                      onChange={(event) => set("title", event.target.value)}
+                      placeholder="Ex.: Identidade visual, Landing page, Consultoria"
+                    />
+                  </Field>
+                ) : null}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Field label="Status">
                     <select
@@ -348,6 +407,63 @@ export function ProposalEditor({
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    {form.custom ? (
+                      <div className="flex flex-col gap-2 sm:col-span-2">
+                        <label className="text-sm font-medium text-muted-foreground">Itens do investimento</label>
+                        {form.custom.priceItems.map((item, index) => (
+                          <div key={item.id} className="grid grid-cols-[minmax(0,1fr)_9rem_auto] gap-2">
+                            <Input
+                              value={item.name}
+                              onChange={(event) => updatePriceItem(item.id, "name", event.target.value)}
+                              placeholder={index === 0 ? "Ex.: Logo" : "Nome do item"}
+                              aria-label="Nome do item"
+                            />
+                            <Input
+                              type="number"
+                              min={0}
+                              value={item.value}
+                              onChange={(event) => updatePriceItem(item.id, "value", event.target.value)}
+                              placeholder="Valor"
+                              aria-label="Valor do item"
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label="Remover item"
+                              disabled={form.custom!.priceItems.length === 1}
+                              onClick={() =>
+                                updateCustom((custom) => ({
+                                  ...custom,
+                                  priceItems: custom.priceItems.filter((current) => current.id !== item.id),
+                                }))
+                              }
+                            >
+                              <X />
+                            </Button>
+                          </div>
+                        ))}
+                        <div className="flex items-center justify-between gap-3">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => updateCustom((custom) => ({ ...custom, priceItems: [...custom.priceItems, createPriceItem()] }))}
+                          >
+                            <Plus data-icon="inline-start" />
+                            Adicionar item
+                          </Button>
+                          <span className="text-xs text-muted-foreground">
+                            Soma dos itens: <strong className="text-foreground">{money(developmentTotal)}</strong>
+                            {addonTotal > 0 ? (
+                              <>
+                                {" "}· com domínio/hospedagem: <strong className="text-foreground">{money(developmentTotal + addonTotal)}</strong>
+                              </>
+                            ) : null}
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
                     <Field label="Valor do desenvolvimento">
                       <Input
                         type="number"
@@ -362,20 +478,23 @@ export function ProposalEditor({
                         </span>
                       ) : null}
                     </Field>
+                    )}
                     <Field label="Valor cheio (aparece riscado)">
                       <Input
                         type="number"
                         min={0}
                         value={form.listPrice}
                         onChange={(event) => set("listPrice", event.target.value)}
-                        placeholder="Preço do plano"
+                        placeholder={form.custom ? "Valor sem desconto" : "Preço do plano"}
                       />
                       <span className="text-xs text-muted-foreground">
                         {listPriceNumber > 0 && listPriceNumber > developmentTotal && developmentTotal > 0
                           ? `Cliente verá ${money(listPriceNumber)} riscado · desconto de ${Math.round(((listPriceNumber - developmentTotal) / listPriceNumber) * 100)}% no desenvolvimento`
                           : listPriceNumber > 0
                             ? "Só aparece riscado quando o desenvolvimento for menor que este valor"
-                            : "Opcional. O template preenche com o preço do plano"}
+                            : form.custom
+                              ? "Opcional. Aparece riscado quando os itens somam menos que este valor"
+                              : "Opcional. O template preenche com o preço do plano"}
                       </span>
                     </Field>
                     <Field label="Entrada">
@@ -458,6 +577,23 @@ export function ProposalEditor({
                   placeholder="Hospedagem"
                 />
               </FormSection>
+
+              {form.custom ? (
+                <FormSection title="Títulos das seções">
+                  <p className="text-sm text-muted-foreground">Deixe em branco para usar o título padrão.</p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {PROPOSAL_SECTION_KEYS.map((key) => (
+                      <Field key={key} label={PROPOSAL_SECTION_DEFAULT_TITLES[key]}>
+                        <Input
+                          value={form.custom!.sectionTitles[key]}
+                          onChange={(event) => setSectionTitle(key, event.target.value)}
+                          placeholder={PROPOSAL_SECTION_DEFAULT_TITLES[key]}
+                        />
+                      </Field>
+                    ))}
+                  </div>
+                </FormSection>
+              ) : null}
 
               <FormSection title="Observações">
                 <Textarea

@@ -1,5 +1,7 @@
 import type {
   EntryMode,
+  ProposalCustom,
+  ProposalCustomForm,
   ProposalEntry,
   ProposalForm,
   ProposalScopeCategory,
@@ -29,6 +31,7 @@ export type PublicProposalData = {
   status: ProposalStatus
   baselineTotalValue: number
   listPrice: number
+  custom: ProposalCustom | null
   discountPercent: number
   offerRevision: number
   offerUpdatedAt: string | null
@@ -110,12 +113,28 @@ export function toPublicProposalData(proposal: Partial<ProposalEntry>): PublicPr
     status: proposal.status ?? "draft",
     baselineTotalValue: typeof proposal.baselineTotalValue === "number" ? proposal.baselineTotalValue : 0,
     listPrice: typeof proposal.listPrice === "number" ? proposal.listPrice : 0,
+    custom: proposal.custom ?? null,
     discountPercent: typeof proposal.discountPercent === "number" ? proposal.discountPercent : 0,
     offerRevision: typeof proposal.offerRevision === "number" ? proposal.offerRevision : 0,
     offerUpdatedAt: proposal.offerUpdatedAt ?? null,
     created_at: createdAt,
     updated_at: proposal.updated_at ?? createdAt,
     publicToken: normalizePublicProposalToken(proposal.publicToken),
+  }
+}
+
+// Este arquivo roda também no servidor: não importar valores do store de cliente.
+function toCustomForm(custom: ProposalCustom | null): ProposalCustomForm | null {
+  if (!custom) return null
+  return {
+    priceItems: custom.priceItems.map((item) => ({ id: item.id, name: item.name, value: item.value ? String(item.value) : "" })),
+    sectionTitles: {
+      objective: custom.sectionTitles.objective ?? "",
+      scope: custom.sectionTitles.scope ?? "",
+      investment: custom.sectionTitles.investment ?? "",
+      included: custom.sectionTitles.included ?? "",
+      terms: custom.sectionTitles.terms ?? "",
+    },
   }
 }
 
@@ -148,6 +167,7 @@ export function toPublicProposalPreviewForm(proposal: PublicProposalData): Propo
     status: proposal.status,
     baselineTotalValue: String(proposal.baselineTotalValue || ""),
     listPrice: proposal.listPrice ? String(proposal.listPrice) : "",
+    custom: toCustomForm(proposal.custom),
     discountPercent: String(proposal.discountPercent || ""),
     offerRevision: String(proposal.offerRevision || ""),
   }

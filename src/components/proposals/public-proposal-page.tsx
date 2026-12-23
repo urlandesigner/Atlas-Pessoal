@@ -13,6 +13,8 @@ import {
   hasProposalHosting,
   HOSTING_ADDON_PRICE,
   resolveProposalPartnership,
+  getProposalPriceItems,
+  getProposalSectionTitle,
 } from "@/lib/proposals/store"
 import {
   getProposalListPriceDiscount,
@@ -144,6 +146,8 @@ export function PublicProposalPage({ proposal }: { proposal: PublicProposalData 
   const baseTotal = getProposalListDevelopmentTotal(proposal)
   const discountAmount = getProposalOfferDiscountAmount(proposal)
   const listDiscount = getProposalListPriceDiscount(proposal)
+  const priceItems = getProposalPriceItems(proposal)
+  const showItemLines = priceItems.length > 1
   const paymentLabel = getProposalPaymentMethod(
     proposal.isPartnership,
     proposal.paymentMethod,
@@ -204,7 +208,7 @@ export function PublicProposalPage({ proposal }: { proposal: PublicProposalData 
       <main className="mx-auto max-w-5xl px-6 sm:px-12">
         <Block>
           <Reveal>
-            <SectionLabel index="01" title="Objetivo" />
+            <SectionLabel index="01" title={getProposalSectionTitle(proposal, "objective")} />
           </Reveal>
           <Reveal delay={80}>
             <p className="display max-w-3xl text-[clamp(1.6rem,3.4vw,2.6rem)] font-light leading-[1.3] tracking-[-0.01em]">
@@ -216,7 +220,7 @@ export function PublicProposalPage({ proposal }: { proposal: PublicProposalData 
         {proposal.scope.length ? (
           <Block>
             <Reveal>
-              <SectionLabel index="02" title="Escopo do projeto" />
+              <SectionLabel index="02" title={getProposalSectionTitle(proposal, "scope")} />
             </Reveal>
             <div className="grid gap-px overflow-hidden rounded-2xl bg-[var(--line)] sm:grid-cols-2">
               {proposal.scope.map((category, index) => (
@@ -250,7 +254,7 @@ export function PublicProposalPage({ proposal }: { proposal: PublicProposalData 
 
         <Block>
           <Reveal>
-            <SectionLabel index="03" title="Investimento" />
+            <SectionLabel index="03" title={getProposalSectionTitle(proposal, "investment")} />
           </Reveal>
           {hasOffer ? (
             <div className="mb-8">
@@ -332,13 +336,19 @@ export function PublicProposalPage({ proposal }: { proposal: PublicProposalData 
                   )
                 ) : (
                   <>
-                    {includeDomain || includeHosting ? (
+                    {includeDomain || includeHosting || showItemLines ? (
                       <div className="mb-8 flex flex-col gap-3 border-b border-[var(--line)] pb-8 text-[var(--soft)]">
-                        <Line
-                          label="Desenvolvimento"
-                          value={money(baseTotal)}
-                          strike={listDiscount ? money(listDiscount.listPrice) : undefined}
-                        />
+                        {showItemLines ? (
+                          priceItems.map((item) => (
+                            <Line key={item.id} label={item.name || "Item"} value={money(item.value)} />
+                          ))
+                        ) : (
+                          <Line
+                            label={priceItems[0]?.name || "Desenvolvimento"}
+                            value={money(baseTotal)}
+                            strike={listDiscount ? money(listDiscount.listPrice) : undefined}
+                          />
+                        )}
                         {includeDomain ? (
                           <Line
                             label="Domínio (anual)"
@@ -425,7 +435,7 @@ export function PublicProposalPage({ proposal }: { proposal: PublicProposalData 
         {proposal.included.length || proposal.notIncluded.length ? (
           <Block>
             <Reveal>
-              <SectionLabel index="04" title="O que está incluso" />
+              <SectionLabel index="04" title={getProposalSectionTitle(proposal, "included")} />
             </Reveal>
             <div className="grid gap-10 sm:grid-cols-2">
               <Reveal delay={60}>
@@ -456,7 +466,7 @@ export function PublicProposalPage({ proposal }: { proposal: PublicProposalData 
 
         <Block>
           <Reveal>
-            <SectionLabel index="05" title="Prazo e condições" />
+            <SectionLabel index="05" title={getProposalSectionTitle(proposal, "terms")} />
           </Reveal>
           <div className="grid gap-6 sm:grid-cols-[1fr_1.4fr]">
             <Reveal delay={60}>
