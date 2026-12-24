@@ -106,6 +106,38 @@ export interface ProposalScopeCategory {
   items: string[]
 }
 
+export type ProposalSectionKey = "objective" | "scope" | "investment" | "included" | "terms"
+
+export const PROPOSAL_SECTION_DEFAULT_TITLES: Record<ProposalSectionKey, string> = {
+  objective: "Objetivo",
+  scope: "Escopo do projeto",
+  investment: "Investimento",
+  included: "O que está incluso",
+  terms: "Prazo e condições",
+}
+
+export const PROPOSAL_SECTION_KEYS = Object.keys(PROPOSAL_SECTION_DEFAULT_TITLES) as ProposalSectionKey[]
+
+export interface ProposalPriceItem {
+  id: string
+  name: string
+  value: number
+}
+
+/** Proposta personalizada: nome livre, itens de valor livres e títulos de seção próprios. */
+export interface ProposalCustom {
+  priceItems: ProposalPriceItem[]
+  sectionTitles: Partial<Record<ProposalSectionKey, string>>
+}
+
+export interface ProposalCustomForm {
+  priceItems: { id: string; name: string; value: string }[]
+  sectionTitles: Record<ProposalSectionKey, string>
+}
+
+export const CUSTOM_PROPOSAL_TEMPLATE_ID = "personalizada"
+export const CUSTOM_PROPOSAL_DEFAULT_TITLE = "Proposta personalizada"
+
 export interface ProposalEntry {
   id: string
   publicToken: string
@@ -133,6 +165,8 @@ export interface ProposalEntry {
   baselineTotalValue: number
   /** Valor cheio do desenvolvimento (preço do plano). Aparece riscado quando o desenvolvimento sai mais barato. */
   listPrice: number
+  /** null = proposta de site (planos); preenchido = proposta personalizada. */
+  custom: ProposalCustom | null
   discountPercent: number
   offerRevision: number
   offerUpdatedAt: string | null
@@ -164,6 +198,7 @@ export interface ProposalForm {
   status: ProposalStatus
   baselineTotalValue: string
   listPrice: string
+  custom: ProposalCustomForm | null
   discountPercent: string
   offerRevision: string
 }
@@ -264,6 +299,7 @@ export const EMPTY_PROPOSAL_FORM: ProposalForm = {
   status: "draft",
   baselineTotalValue: "0",
   listPrice: "",
+  custom: null,
   discountPercent: "0",
   offerRevision: "0",
 }
@@ -397,9 +433,11 @@ export function getProposalPlanName(
   entry: Pick<
     Partial<ProposalEntry>,
     "title" | "clientName" | "objective" | "estimatedDeadline" | "totalValue"
-  >
+  > & { custom?: unknown }
 ) {
   const title = entry.title?.trim() || ""
+  // Personalizada: o nome é o que foi digitado, sem adivinhar plano de site pelo valor.
+  if (entry.custom) return title || CUSTOM_PROPOSAL_DEFAULT_TITLE
   const clientName = entry.clientName?.trim() || ""
   const objective = normalizePlanComparison(entry.objective)
   const estimatedDeadline = normalizePlanComparison(entry.estimatedDeadline)
@@ -438,6 +476,76 @@ export function getProposalPlanName(
   return ""
 }
 
+function normalizeCustom(value: unknown): ProposalCustom | null {
+  if (!value || typeof value !== "object") return null
+  const raw = value as { priceItems?: unknown; sectionTitles?: unknown }
+  const priceItems = Array.isArray(raw.priceItems)
+    ? raw.priceItems
+        .map((item) => {
+          const entry = (item ?? {}) as Partial<{ id: string; name: string; value: number | string }>
+          return {
+            id: entry.id || createId("item"),
+            name: String(entry.name ?? "").trim(),
+            value: Math.max(normalizeNumber(entry.value), 0),
+          }
+        })
+        .filter((item) => item.name || item.value > 0)
+    : []
+  const sectionTitles: Partial<Record<ProposalSectionKey, string>> = {}
+  if (raw.sectionTitles && typeof raw.sectionTitles === "object") {
+    for (const key of PROPOSAL_SECTION_KEYS) {
+      const title = String((raw.sectionTitles as Record<string, unknown>)[key] ?? "").trim()
+      if (title) sectionTitles[key] = title
+    }
+  }
+  return { priceItems, sectionTitles }
+}
+
+/** Converte o rascunho do editor (valores em texto) para o formato salvo. */
+export function customFormToEntry(custom: ProposalCustomForm | null | undefined): ProposalCustom | null {
+  if (!custom) return null
+  return normalizeCustom({
+    priceItems: custom.priceItems.map((item) => ({ ...item, value: normalizeNumber(item.value) })),
+    sectionTitles: custom.sectionTitles,
+  })
+}
+
+export function customEntryToForm(custom: ProposalCustom | null): ProposalCustomForm | null {
+  if (!custom) return null
+  const sectionTitles = {} as Record<ProposalSectionKey, string>
+  for (const key of PROPOSAL_SECTION_KEYS) sectionTitles[key] = custom.sectionTitles[key] ?? ""
+  return {
+    priceItems: custom.priceItems.map((item) => ({ id: item.id, name: item.name, value: item.value ? String(item.value) : "" })),
+    sectionTitles,
+  }
+}
+
+export function createEmptyCustomForm(): ProposalCustomForm {
+  const sectionTitles = {} as Record<ProposalSectionKey, string>
+  for (const key of PROPOSAL_SECTION_KEYS) sectionTitles[key] = ""
+  return { priceItems: [{ id: createId("item"), name: "", value: "" }], sectionTitles }
+}
+
+export function createPriceItem() {
+  return { id: createId("item"), name: "", value: "" }
+}
+
+/** Título da seção: o personalizado, se houver, senão o padrão. */
+export function getProposalSectionTitle(
+  source: { custom?: ProposalCustom | ProposalCustomForm | null },
+  key: ProposalSectionKey
+) {
+  return source.custom?.sectionTitles?.[key]?.trim() || PROPOSAL_SECTION_DEFAULT_TITLES[key]
+}
+
+/** Itens de valor da proposta personalizada, já como números e sem linhas vazias. */
+export function getProposalPriceItems(source: { custom?: ProposalCustom | ProposalCustomForm | null }) {
+  const items = source.custom?.priceItems ?? []
+  return items
+    .map((item) => ({ id: item.id, name: String(item.name ?? "").trim(), value: Math.max(normalizeNumber(item.value), 0) }))
+    .filter((item) => item.name || item.value > 0)
+}
+
 export function normalizeProposalEntry(entry: Partial<ProposalEntry>): ProposalEntry {
   const createdAt = entry.created_at ?? new Date().toISOString()
   const proposalDate = entry.proposalDate || getDefaultProposalDate()
@@ -453,6 +561,7 @@ export function normalizeProposalEntry(entry: Partial<ProposalEntry>): ProposalE
     id: entry.id ?? createId("proposal"),
     publicToken: normalizePublicProposalToken(entry.publicToken),
     title: getProposalPlanName(entry),
+    custom: normalizeCustom(entry.custom),
     clientId: entry.clientId || null,
     clientName: entry.clientName?.trim() || "Cliente não informado",
     projectId: entry.projectId || null,
@@ -543,6 +652,7 @@ export function createProposalForm(entry: ProposalEntry): ProposalForm {
     status: normalized.status,
     baselineTotalValue: String(normalized.baselineTotalValue || ""),
     listPrice: normalized.listPrice ? String(normalized.listPrice) : "",
+    custom: customEntryToForm(normalized.custom),
     discountPercent: String(normalized.discountPercent || ""),
     offerRevision: String(normalized.offerRevision || ""),
   }
@@ -575,6 +685,7 @@ export function createProposalFromForm(form: ProposalForm): ProposalEntry {
     status: form.status,
     baselineTotalValue: normalizeNumber(form.baselineTotalValue),
     listPrice: normalizeNumber(form.listPrice),
+    custom: customFormToEntry(form.custom),
     discountPercent: normalizeNumber(form.discountPercent),
     offerRevision: normalizeNumber(form.offerRevision),
     created_at: now,
@@ -614,6 +725,7 @@ export function updateProposalInCollection(
           status: form.status,
           baselineTotalValue: normalizeNumber(form.baselineTotalValue),
           listPrice: normalizeNumber(form.listPrice),
+          custom: customFormToEntry(form.custom),
           discountPercent: normalizeNumber(form.discountPercent),
           offerRevision: normalizeNumber(form.offerRevision),
           updated_at: new Date().toISOString(),
@@ -659,6 +771,7 @@ export function applyTemplateToForm(form: ProposalForm, template: ProposalTempla
   return {
     ...form,
     title: template.name,
+    custom: null,
     listPrice: normalizeNumber(template.totalValue) > 0 ? template.totalValue : "",
     objective: template.objective,
     scope: template.scope.map((category) => ({
@@ -677,8 +790,28 @@ export function applyTemplateToForm(form: ProposalForm, template: ProposalTempla
   }
 }
 
+/** Começa uma proposta personalizada em branco, mantendo cliente, datas, domínio e hospedagem. */
+export function applyCustomTemplateToForm(form: ProposalForm): ProposalForm {
+  const included = form.included.filter(isAddonLabel)
+  const addonTotal = getProposalAddonTotal(included, getProposalAddonOptions({ ...form, included }))
+  return {
+    ...form,
+    title: "",
+    custom: createEmptyCustomForm(),
+    listPrice: "",
+    objective: "",
+    scope: [],
+    estimatedDeadline: "",
+    totalValue: addonTotal > 0 ? String(addonTotal) : "",
+    included,
+    notIncluded: [],
+    notes: "",
+  }
+}
+
 /** Template cujo nome corresponde ao plano da proposta (para destacar o selecionado). */
-export function getActiveProposalTemplateId(form: Pick<ProposalForm, "title">) {
+export function getActiveProposalTemplateId(form: Pick<ProposalForm, "title" | "custom">) {
+  if (form.custom) return CUSTOM_PROPOSAL_TEMPLATE_ID
   const title = form.title.trim().toLowerCase()
   return PROPOSAL_TEMPLATES.find((template) => template.name.toLowerCase() === title)?.id ?? null
 }
@@ -693,7 +826,7 @@ export function getProposalFormIssues(form: ProposalForm) {
   if (!form.scope.some((category) => category.items.length > 0)) issues.push("Escopo")
   if (!form.estimatedDeadline.trim()) issues.push("Prazo")
   if (!partnership && getProposalDevelopmentTotal(false, total, form.included, options) <= 0) {
-    issues.push("Valor do desenvolvimento")
+    issues.push(form.custom ? "Valor dos itens" : "Valor do desenvolvimento")
   }
   return issues
 }

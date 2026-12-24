@@ -9,6 +9,8 @@ import {
   hasProposalHosting,
   resolveProposalPartnership,
   type ProposalForm,
+  getProposalPriceItems,
+  getProposalSectionTitle,
 } from "@/lib/proposals/store"
 import {
   getProposalListPriceDiscount,
@@ -65,6 +67,8 @@ export function ProposalPreview({ form }: { form: ProposalForm }) {
   const baseTotal = getProposalListDevelopmentTotal(form)
   const discountAmount = getProposalOfferDiscountAmount(form)
   const listDiscount = getProposalListPriceDiscount(form)
+  const priceItems = getProposalPriceItems(form)
+  const showItemLines = priceItems.length > 1
 
   return (
     <div className="rounded-xl border bg-background p-5 shadow-sm">
@@ -103,11 +107,11 @@ export function ProposalPreview({ form }: { form: ProposalForm }) {
         </div>
       </div>
 
-      <PreviewSection title="Objetivo">
+      <PreviewSection title={getProposalSectionTitle(form, "objective")}>
         <p>{form.objective || "Descreva o objetivo do projeto para o cliente."}</p>
       </PreviewSection>
 
-      <PreviewSection title="Escopo">
+      <PreviewSection title={getProposalSectionTitle(form, "scope")}>
         {form.scope.length ? (
           <div className="grid gap-3">
             {form.scope.map((category) => (
@@ -128,7 +132,7 @@ export function ProposalPreview({ form }: { form: ProposalForm }) {
         )}
       </PreviewSection>
 
-      <PreviewSection title="Investimento">
+      <PreviewSection title={getProposalSectionTitle(form, "investment")}>
         {hasOffer ? <ProposalOfferBanner source={form} className="mb-4" /> : null}
         {isPartnership ? (
           includeDomain || includeHosting ? (
@@ -177,15 +181,24 @@ export function ProposalPreview({ form }: { form: ProposalForm }) {
           )
         ) : (
         <div className="rounded-xl bg-foreground p-5 text-background">
-          {includeDomain || includeHosting ? (
+          {includeDomain || includeHosting || showItemLines ? (
             <div className="mb-4 space-y-2 border-b border-background/15 pb-4 text-sm">
-              <div className="flex justify-between opacity-70">
-                <span>Desenvolvimento</span>
-                <span className="flex items-baseline gap-2">
-                  {listDiscount ? <s className="opacity-60">{money(listDiscount.listPrice)}</s> : null}
-                  {money(baseTotal)}
-                </span>
-              </div>
+              {showItemLines ? (
+                priceItems.map((item) => (
+                  <div key={item.id} className="flex justify-between gap-3 opacity-70">
+                    <span>{item.name || "Item"}</span>
+                    <span>{money(item.value)}</span>
+                  </div>
+                ))
+              ) : (
+                <div className="flex justify-between opacity-70">
+                  <span>{priceItems[0]?.name || "Desenvolvimento"}</span>
+                  <span className="flex items-baseline gap-2">
+                    {listDiscount ? <s className="opacity-60">{money(listDiscount.listPrice)}</s> : null}
+                    {money(baseTotal)}
+                  </span>
+                </div>
+              )}
               {includeDomain && (
                 <div className="flex justify-between opacity-70">
                   <span>Domínio (anual)</span>
@@ -237,7 +250,7 @@ export function ProposalPreview({ form }: { form: ProposalForm }) {
       </PreviewSection>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <PreviewSection title="Inclusos">
+        <PreviewSection title={getProposalSectionTitle(form, "included")}>
           <Checklist items={form.included} empty="Itens inclusos aparecerão aqui." />
         </PreviewSection>
         <PreviewSection title="Não inclusos">

@@ -13,6 +13,8 @@ import {
   resolveProposalPartnership,
   type ProposalEntry,
   type ProposalForm,
+  getProposalPriceItems,
+  getProposalSectionTitle,
 } from "@/lib/proposals/store"
 
 import { formatAddonPrice, formatDate, money, parseNumber } from "./utils"
@@ -32,6 +34,11 @@ export function createPrintHtml(form: ProposalForm | ProposalEntry) {
   const total = getProposalDisplayTotal(form.isPartnership, rawTotal, form.included, addonOptions)
   const printBaseTotal = getProposalDevelopmentTotal(form.isPartnership, rawTotal, form.included, addonOptions)
   const listDiscount = getProposalListPriceDiscount(form)
+  const priceItems = getProposalPriceItems(form)
+  const showItemLines = priceItems.length > 1
+  const developmentRows = showItemLines
+    ? priceItems.map((item) => `<tr><td>${item.name || "Item"}</td><td style="text-align:right">${money(item.value)}</td></tr>`).join("")
+    : `<tr><td>${priceItems[0]?.name || "Desenvolvimento"}</td><td style="text-align:right">${listDiscount ? `<s style="color:#999;margin-right:8px">${money(listDiscount.listPrice)}</s>` : ""}${money(printBaseTotal)}</td></tr>`
   const logoUrl =
     typeof window !== "undefined"
       ? `${window.location.origin}/images/logo-urlandipre.svg`
@@ -80,9 +87,9 @@ ul{padding-left:20px}
 <div class="box">Validade<br><strong>${formatDate(form.validUntil)}</strong></div>
 <div class="box">Prazo<br><strong>${form.estimatedDeadline || "A definir"}</strong></div>
 </div>
-<div class="blk"><h2>Objetivo</h2><p>${form.objective || "Objetivo a definir."}</p></div>
-<div class="blk"><h2>Escopo</h2>${scope}</div>
-<div class="blk"><h2>Investimento</h2>
+<div class="blk"><h2>${getProposalSectionTitle(form, "objective")}</h2><p>${form.objective || "Objetivo a definir."}</p></div>
+<div class="blk"><h2>${getProposalSectionTitle(form, "scope")}</h2>${scope}</div>
+<div class="blk"><h2>${getProposalSectionTitle(form, "investment")}</h2>
 ${
   isPartnership
     ? printAddonTotal > 0
@@ -93,14 +100,14 @@ ${
       : `<p class="price">Gratuito · Parceria</p>
 <p>Pagamento: <strong>${PARTNERSHIP_PAYMENT_METHOD}</strong></p>
 <p>Projeto executado em parceria, sem cobrança.</p>`
-    : `${printAddonTotal > 0 || printIncludeDomain || printIncludeHosting ? `<table style="width:100%;border-collapse:collapse;margin-bottom:8px;font-size:15px"><tr><td>Desenvolvimento</td><td style="text-align:right">${listDiscount ? `<s style="color:#999;margin-right:8px">${money(listDiscount.listPrice)}</s>` : ""}${money(printBaseTotal)}</td></tr>${printIncludeDomain ? `<tr><td>Domínio (anual)</td><td style="text-align:right">${addonPrintCell(DOMAIN_ADDON_PRICE, addonOptions.domainFirstYearFree, true)}</td></tr>` : ""}${printIncludeHosting ? `<tr><td>Hospedagem (anual)</td><td style="text-align:right">${addonPrintCell(HOSTING_ADDON_PRICE, addonOptions.hostingFirstYearFree, true)}</td></tr>` : ""}</table>` : ""}
+    : `${printAddonTotal > 0 || printIncludeDomain || printIncludeHosting || showItemLines ? `<table style="width:100%;border-collapse:collapse;margin-bottom:8px;font-size:15px">${developmentRows}${printIncludeDomain ? `<tr><td>Domínio (anual)</td><td style="text-align:right">${addonPrintCell(DOMAIN_ADDON_PRICE, addonOptions.domainFirstYearFree, true)}</td></tr>` : ""}${printIncludeHosting ? `<tr><td>Hospedagem (anual)</td><td style="text-align:right">${addonPrintCell(HOSTING_ADDON_PRICE, addonOptions.hostingFirstYearFree, true)}</td></tr>` : ""}</table>` : ""}
 ${listDiscount ? `<p style="margin-bottom:0"><s style="color:#999;font-size:18px">${money(listDiscount.fullTotal)}</s> <strong>-${listDiscount.savingsPercent}%</strong></p>` : ""}
 <p class="price">${money(total)}</p>
 ${listDiscount ? `<p>Você economiza <strong>${money(listDiscount.savings)}</strong></p>` : ""}
 <p>Pagamento: <strong>${getProposalPaymentMethod(form.isPartnership, form.paymentMethod, rawTotal, form.included, addonOptions)}</strong></p>`
 }</div>
 ${renderProposalAddonExplanationHtml(form.included, addonOptions)}
-<div class="blk"><h2>Inclusos</h2><ul>${form.included.map((item) => `<li>${item}</li>`).join("")}</ul></div>
+<div class="blk"><h2>${getProposalSectionTitle(form, "included")}</h2><ul>${form.included.map((item) => `<li>${item}</li>`).join("")}</ul></div>
 <div class="blk"><h2>Não inclusos</h2><ul>${form.notIncluded.map((item) => `<li>${item}</li>`).join("")}</ul></div>
 ${form.notes ? `<div class="blk"><h2>Observações</h2><p>${form.notes}</p></div>` : ""}
 </body>
